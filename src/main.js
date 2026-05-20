@@ -299,6 +299,7 @@ async function main() {
           <input type="password" name="password" placeholder="Password" class="auth-input" autocomplete="new-password" />
           <button type="submit" class="auth-submit" id="landingAuthSubmitBtn">Sign up</button>
         </form>
+        <p class="auth-legal">By continuing you agree to our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
         <p class="auth-toggle">
           <span id="landingToggleText">Already have an account?</span>
           <a href="#" id="landingToggleLink">Sign in</a>
@@ -1516,6 +1517,7 @@ async function main() {
         <input type="password" name="password" placeholder="Password" class="auth-input" autocomplete="current-password" />
         <button type="submit" class="auth-submit" id="authSubmitBtn">Sign in</button>
       </form>
+      <p class="auth-legal">By continuing you agree to our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       <p class="auth-toggle">
         <span id="authToggleText">Don&rsquo;t have an account?</span>
         <a href="#" id="authToggleLink">Sign up</a>
