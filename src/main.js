@@ -158,14 +158,14 @@ async function main() {
     return data;
   }
 
-  // Get auth session early (before data fetch + routing)
-  if (hasSupabase) {
+  // Resolve auth (session + own profile) in the background so it can run in
+  // parallel with the route profile lookup + coffees fetch below.
+  const authPromise = (async () => {
+    if (!hasSupabase) return { session: null, profile: null };
     const { data: { session } } = await supabase.auth.getSession();
-    authSession = session;
-    if (authSession) {
-      currentUserProfile = await getProfileByUserId(authSession.user.id);
-    }
-  }
+    const profile = session ? await getProfileByUserId(session.user.id) : null;
+    return { session, profile };
+  })();
 
   // ── Routing ────────────────────────────────────────────────────────
   function getRouteUsername() {
@@ -178,6 +178,8 @@ async function main() {
     return match ? parseInt(match[2], 10) : null;
   }
 
+  // Resolve which canvas to show for the current URL. Used by back/forward
+  // navigation, where auth (authSession / currentUserProfile) is already known.
   async function resolveRoute() {
     const routeUsername = getRouteUsername();
     if (routeUsername) {
@@ -222,27 +224,63 @@ async function main() {
     return [];
   }
 
-  const routeResult = await resolveRoute();
-
-  // ── Fetch data: Supabase (scoped to user) or static fallback ────────
+  // ── Resolve route + auth + data, overlapping network round-trips ────
+  let routeResult;
   let rawData = [];
   let fromSupabase = false;
-  if (routeResult.found && hasSupabase) {
-    rawData = await loadCoffeesForUser(viewingUserId);
-    fromSupabase = true;
-  } else if (routeResult.landing && hasSupabase) {
-    // Landing background: load featured user's coffees
-    const featured = await getProfileByUsername("toppbrocales");
-    if (featured) {
-      viewingProfile = featured;
-      viewingUserId = featured.id;
-      rawData = await loadCoffeesForUser(featured.id);
+  const routeUsername = getRouteUsername();
+
+  if (routeUsername && hasSupabase) {
+    // The route profile lookup → coffees fetch is one dependent chain; run it
+    // in parallel with auth resolution so they don't serialize.
+    const dataPromise = (async () => {
+      const profile = await getProfileByUsername(routeUsername);
+      if (!profile) return { profile: null, coffees: [] };
+      return { profile, coffees: await loadCoffeesForUser(profile.id) };
+    })();
+    const [{ session, profile: myProfile }, { profile, coffees }] =
+      await Promise.all([authPromise, dataPromise]);
+    authSession = session;
+    currentUserProfile = myProfile;
+    if (!profile) {
+      routeResult = { found: false, username: routeUsername };
+    } else {
+      viewingProfile = profile;
+      viewingUserId = profile.id;
+      isOwner = session?.user?.id === viewingUserId;
+      rawData = coffees;
       fromSupabase = true;
+      routeResult = { found: true };
     }
-  } else if (!hasSupabase) {
-    // Static demo data for dev mode
+  } else if (hasSupabase) {
+    // No username in the URL — resolve the canvas from the auth session.
+    const { session, profile: myProfile } = await authPromise;
+    authSession = session;
+    currentUserProfile = myProfile;
+    if (session && myProfile) {
+      viewingProfile = myProfile;
+      viewingUserId = myProfile.id;
+      isOwner = true;
+      history.pushState({}, '', `/${myProfile.username}`);
+      rawData = await loadCoffeesForUser(myProfile.id);
+      fromSupabase = true;
+      routeResult = { found: true };
+    } else {
+      // Landing background: load featured user's coffees
+      const featured = await getProfileByUsername("toppbrocales");
+      if (featured) {
+        viewingProfile = featured;
+        viewingUserId = featured.id;
+        rawData = await loadCoffeesForUser(featured.id);
+        fromSupabase = true;
+      }
+      routeResult = { found: false, landing: true };
+    }
+  } else {
+    // Static demo data for dev mode (no Supabase)
     const res = await fetch("/data/coffee.json", { cache: "default" });
     rawData = await res.json();
+    routeResult = { found: false, landing: true };
   }
 
   // Loading indicator
@@ -470,14 +508,15 @@ async function main() {
     { src: "/placeholder-bags/bag-red.webp",    text: "#9f5147" },
   ];
 
-  // Preload all 5 placeholder bag images
+  // Preload all 5 placeholder bag images. Don't block first paint on these —
+  // drawBrewistBag falls back to a solid fill until each image lands, and the
+  // render loop picks them up as soon as they populate the map.
   const placeholderBagImages = new Map();
-  await Promise.all(BAG_VARIANTS.map((v, i) => new Promise((resolve) => {
+  BAG_VARIANTS.forEach((v, i) => {
     const img = new Image();
-    img.onload = () => { placeholderBagImages.set(i, img); resolve(); };
-    img.onerror = resolve;
+    img.onload = () => { placeholderBagImages.set(i, img); };
     img.src = v.src;
-  })));
+  });
 
   // ─── Placeholder bag drawing ──────────────────────────────────────────────
 
