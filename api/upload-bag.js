@@ -63,6 +63,10 @@ export default async function handler(req, res) {
     return res.status(502).json({ error: "upload_failed", message: upErr.message });
   }
 
+  // The path is deterministic (coffee-bag-<n>.webp) and we upsert in place, so
+  // the public URL never changes between uploads — browsers and the CDN would
+  // keep serving the previous image. Append a version param to bust that cache.
   const { data } = supabase.storage.from("coffee-bags").getPublicUrl(path);
-  return res.status(200).json({ publicUrl: data.publicUrl, path });
+  const publicUrl = `${data.publicUrl}?v=${Date.now()}`;
+  return res.status(200).json({ publicUrl, path });
 }
