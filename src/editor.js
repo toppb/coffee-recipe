@@ -128,21 +128,54 @@ function blobToBase64(blob) {
   });
 }
 
+// Read the access token straight from the persisted session. We deliberately
+// avoid supabase.auth.getSession() as the primary path: it can reject on
+// refresh-token races (seen after the project's JWT signing-key rotation),
+// which was blocking uploads entirely even though a valid token was stored.
+function readStoredAccessToken() {
+  try {
+    const key = Object.keys(localStorage).find((k) => k.endsWith("-auth-token"));
+    if (!key) return null;
+    const s = JSON.parse(localStorage.getItem(key) || "null");
+    return s?.access_token || s?.currentSession?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
 // Upload a WebP blob for a coffee bag via the server-side endpoint, which writes
 // with the service-role key and bypasses Storage RLS. Returns the public URL.
 // See api/upload-bag.js for why client-side storage uploads no longer work.
 async function uploadBagImage(blob, number) {
-  const session = (await supabase?.auth.getSession())?.data?.session;
-  if (!session?.access_token) throw new Error("no_session");
   const image_b64 = await blobToBase64(blob);
-  const resp = await fetch("/api/upload-bag", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${session.access_token}`,
-    },
-    body: JSON.stringify({ image_b64, number: number || 0 }),
-  });
+  const send = (token) =>
+    fetch("/api/upload-bag", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ image_b64, number: number || 0 }),
+    });
+
+  let token = readStoredAccessToken();
+  if (!token) {
+    // Nothing persisted — last resort, ask the SDK (may itself reject).
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
+    token = data?.session?.access_token || null;
+  }
+  if (!token) throw new Error("no_session");
+
+  let resp = await send(token);
+  if (resp.status === 401) {
+    // Stored token was stale — refresh once and retry.
+    try {
+      const { data } = await supabase.auth.refreshSession();
+      if (data?.session?.access_token) resp = await send(data.session.access_token);
+    } catch {
+      /* fall through to the error below */
+    }
+  }
   if (!resp.ok) {
     let code = "upload_failed";
     try { code = (await resp.json()).error || code; } catch {}
