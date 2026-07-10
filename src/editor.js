@@ -116,15 +116,16 @@ async function resizeImage(file, maxWidth = 600, quality = 0.85) {
   });
 }
 
-// Base64-encode a Blob without blowing the call stack on large buffers.
-async function blobToBase64(blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
+// Base64-encode a Blob via FileReader. Reliable on iOS Safari, where
+// String.fromCharCode.apply over large typed-array chunks throws — which
+// previously broke uploads before the request was ever sent.
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = () => reject(new Error("encode failed"));
+    reader.readAsDataURL(blob);
+  });
 }
 
 // Upload a WebP blob for a coffee bag via the server-side endpoint, which writes
