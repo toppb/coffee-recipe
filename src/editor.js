@@ -116,6 +116,41 @@ async function resizeImage(file, maxWidth = 600, quality = 0.85) {
   });
 }
 
+// Base64-encode a Blob without blowing the call stack on large buffers.
+async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+// Upload a WebP blob for a coffee bag via the server-side endpoint, which writes
+// with the service-role key and bypasses Storage RLS. Returns the public URL.
+// See api/upload-bag.js for why client-side storage uploads no longer work.
+async function uploadBagImage(blob, number) {
+  const session = (await supabase?.auth.getSession())?.data?.session;
+  if (!session?.access_token) throw new Error("no_session");
+  const image_b64 = await blobToBase64(blob);
+  const resp = await fetch("/api/upload-bag", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ image_b64, number: number || 0 }),
+  });
+  if (!resp.ok) {
+    let code = "upload_failed";
+    try { code = (await resp.json()).error || code; } catch {}
+    throw new Error(code);
+  }
+  const { publicUrl } = await resp.json();
+  return publicUrl;
+}
+
 function renderPillEditor(container, { label, values, suggestions, onChanged }) {
   const currentValues = [...values];
   const allSuggestions = suggestions || [];
@@ -770,17 +805,14 @@ export function createCoffeeEditor(modalEl, { item, supabase, pad2, suggestions,
           .single();
         const nextNumber = (maxRow?.number || 0) + 1;
 
-        // Copy the image to a new path if one exists
+        // Copy the image to a new path if one exists. Uploads go through the
+        // server-side endpoint (service role) — see api/upload-bag.js.
         let newImgUrl = item.img || null;
         if (newImgUrl) {
-          const srcPath = `${userId}/coffee-bag-${pad2(item.number)}.webp`;
-          const destPath = `${userId}/coffee-bag-${pad2(nextNumber)}.webp`;
           const resp = await fetch(newImgUrl);
           if (resp.ok) {
             const blob = await resp.blob();
-            await supabase.storage.from("coffee-bags").upload(destPath, blob, { contentType: "image/webp", upsert: true });
-            const { data } = supabase.storage.from("coffee-bags").getPublicUrl(destPath);
-            newImgUrl = data.publicUrl;
+            newImgUrl = await uploadBagImage(blob, nextNumber);
           }
         }
 
@@ -910,7 +942,6 @@ export function createCoffeeEditor(modalEl, { item, supabase, pad2, suggestions,
     }
     if (file && file.size) {
       const number = item?.number || 0;
-      const path = `${userId}/coffee-bag-${pad2(number || Date.now())}.webp`;
       let blob, width, height;
       try {
         ({ blob, width, height } = await resizeImage(file));
@@ -920,18 +951,18 @@ export function createCoffeeEditor(modalEl, { item, supabase, pad2, suggestions,
         saveBtn.textContent = "Save";
         return;
       }
-      const { error: upErr } = await supabase.storage.from("coffee-bags").upload(path, blob, {
-        contentType: "image/webp",
-        upsert: true,
-      });
-      if (upErr) {
-        errEl.textContent = "Image upload failed: " + upErr.message;
+      // Upload via the server-side endpoint (service role) — Storage RLS no
+      // longer honors client user tokens. See api/upload-bag.js.
+      try {
+        imgUrl = await uploadBagImage(blob, number);
+      } catch (e) {
+        errEl.textContent = e.message === "no_session"
+          ? "Your session expired — please refresh the page and sign in again."
+          : "Image upload failed. Please try again.";
         saveBtn.disabled = false;
         saveBtn.textContent = "Save";
         return;
       }
-      const { data } = supabase.storage.from("coffee-bags").getPublicUrl(path);
-      imgUrl = data.publicUrl;
       imgWidth = width;
       imgHeight = height;
     }
