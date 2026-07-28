@@ -934,11 +934,16 @@ h2{ margin:0; font-size: 20px; line-height:1.2; }
 }
 
 /* Auth UI */
-.auth-btn{
+.auth-actions{
   position: fixed;
   top: 16px;
   right: 16px;
   z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.auth-btn{
   padding: 8px 14px;
   border: none;
   background: rgba(255, 255, 255, 0.85);
@@ -954,6 +959,20 @@ h2{ margin:0; font-size: 20px; line-height:1.2; }
 .auth-btn:hover{
   background: rgba(255, 255, 255, 0.95);
   color: rgba(0, 0, 0, 0.9);
+}
+.auth-btn--signup{
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+}
+.auth-btn--signup:hover{
+  background: rgba(0, 0, 0, 0.92);
+  color: #fff;
+}
+/* Match the root/landing backdrop: dim + blur behind the auth modals */
+.auth-overlay{
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 }
 .auth-modal{
   width: min(360px, calc(100% - 48px));

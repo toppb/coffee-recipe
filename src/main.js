@@ -340,7 +340,7 @@ async function main() {
         <p class="auth-legal">By continuing you agree to our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
         <p class="auth-toggle">
           <span id="landingToggleText">Already have an account?</span>
-          <a href="#" id="landingToggleLink">Sign in</a>
+          <a href="#" id="landingToggleLink">Log in</a>
         </p>
         <p class="auth-error" id="landingAuthError"></p>
       </div>
@@ -1539,7 +1539,7 @@ async function main() {
   authOverlay.style.display = "none";
   authOverlay.innerHTML = `
     <div class="modal auth-modal">
-      <h2 class="auth-title" id="authTitle">Sign in</h2>
+      <h2 class="auth-title" id="authTitle">Log in</h2>
       <div class="auth-oauth-buttons">
         <button type="button" class="auth-oauth-btn" data-provider="google">
           <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59a14.5 14.5 0 010-9.18l-7.98-6.19a24.08 24.08 0 000 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
@@ -1554,7 +1554,7 @@ async function main() {
                style="display:none" />
         <input type="email" name="email" placeholder="Email" class="auth-input" autocomplete="username" />
         <input type="password" name="password" placeholder="Password" class="auth-input" autocomplete="current-password" />
-        <button type="submit" class="auth-submit" id="authSubmitBtn">Sign in</button>
+        <button type="submit" class="auth-submit" id="authSubmitBtn">Log in</button>
       </form>
       <p class="auth-legal">By continuing you agree to our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       <p class="auth-toggle">
@@ -1646,12 +1646,26 @@ async function main() {
     if (e.target === usernamePickerOverlay) closeUsernamePicker();
   });
 
+  const authActions = document.createElement("div");
+  authActions.className = "auth-actions";
+
   const authBtn = document.createElement("button");
   authBtn.className = "auth-btn";
   authBtn.type = "button";
-  authBtn.textContent = authSession ? "Log out" : "Sign in";
+  authBtn.textContent = authSession ? "Log out" : "Log in";
   authBtn.style.display = hasSupabase && !isLanding && !isNotFound ? "block" : "none";
-  document.body.appendChild(authBtn);
+  authActions.appendChild(authBtn);
+
+  const signupBtn = document.createElement("button");
+  signupBtn.className = "auth-btn auth-btn--signup";
+  signupBtn.type = "button";
+  signupBtn.textContent = "Sign up";
+  // Visible only when logged out AND on a profile view (same gate as authBtn, plus !authSession)
+  signupBtn.style.display =
+    !authSession && hasSupabase && !isLanding && !isNotFound ? "block" : "none";
+  authActions.appendChild(signupBtn);
+
+  document.body.appendChild(authActions);
 
   function setAuthMode(signUp) {
     authIsSignUp = signUp;
@@ -1660,10 +1674,10 @@ async function main() {
     const toggle = authOverlay.querySelector("#authToggleText");
     const link = authOverlay.querySelector("#authToggleLink");
     const usernameInput = authOverlay.querySelector('[name="username"]');
-    title.textContent = signUp ? "Sign up" : "Sign in";
-    submit.textContent = signUp ? "Sign up" : "Sign in";
+    title.textContent = signUp ? "Sign up" : "Log in";
+    submit.textContent = signUp ? "Sign up" : "Log in";
     toggle.textContent = signUp ? "Already have an account?" : "Don\u2019t have an account?";
-    link.textContent = signUp ? "Sign in" : "Sign up";
+    link.textContent = signUp ? "Log in" : "Sign up";
     usernameInput.style.display = signUp ? "" : "none";
     usernameInput.required = signUp;
     authOverlay.querySelector('[name="password"]').autocomplete = signUp ? "new-password" : "current-password";
@@ -1695,9 +1709,12 @@ async function main() {
 
   function updateAuthUI() {
     if (!hasSupabase) return;
-    authBtn.textContent = authSession ? "Log out" : "Sign in";
+    authBtn.textContent = authSession ? "Log out" : "Log in";
     // Hide on landing page — it has its own sign-in/sign-up buttons
     authBtn.style.display = landingPage.style.display === "flex" ? "none" : "block";
+    // Sign-up pill: only for logged-out visitors on a profile view
+    signupBtn.style.display =
+      !authSession && landingPage.style.display !== "flex" ? "block" : "none";
   }
 
   if (hasSupabase) {
@@ -1755,6 +1772,7 @@ async function main() {
           "Your personal canvas of coffee recipes";
         landingPage.querySelector(".landing-card").style.display = "";
         authBtn.style.display = "none";
+        signupBtn.style.display = "none";
         // Owner/visitor empty overlays don't apply on the landing page.
         emptyCanvasOverlay.style.display = "none";
         emptyVisitorOverlay.style.display = "none";
@@ -1779,6 +1797,9 @@ async function main() {
         openAuthModal(false);
       }
     });
+
+    // Sign-up button — open the modal directly in sign-up mode
+    signupBtn.addEventListener("click", () => openAuthModal(true));
 
     // Close on backdrop click
     authOverlay.addEventListener("click", (e) => {
@@ -1875,10 +1896,10 @@ async function main() {
       const link = landingPage.querySelector("#landingToggleLink");
       const usernameInput = landingPage.querySelector('[name="username"]');
       const passwordInput = landingPage.querySelector('[name="password"]');
-      title.textContent = landingIsSignUp ? "Sign up" : "Sign in";
-      submit.textContent = landingIsSignUp ? "Sign up" : "Sign in";
+      title.textContent = landingIsSignUp ? "Sign up" : "Log in";
+      submit.textContent = landingIsSignUp ? "Sign up" : "Log in";
       toggle.textContent = landingIsSignUp ? "Already have an account?" : "Don\u2019t have an account?";
-      link.textContent = landingIsSignUp ? "Sign in" : "Sign up";
+      link.textContent = landingIsSignUp ? "Log in" : "Sign up";
       usernameInput.style.display = landingIsSignUp ? "" : "none";
       usernameInput.required = landingIsSignUp;
       passwordInput.autocomplete = landingIsSignUp ? "new-password" : "current-password";

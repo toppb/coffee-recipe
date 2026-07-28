@@ -991,7 +991,7 @@ export function createCoffeeEditor(modalEl, { item, supabase, pad2, suggestions,
         imgUrl = await uploadBagImage(blob, number);
       } catch (e) {
         errEl.textContent = e.message === "no_session"
-          ? "Your session expired — please refresh the page and sign in again."
+          ? "Your session expired — please refresh the page and log in again."
           : "Image upload failed. Please try again.";
         saveBtn.disabled = false;
         saveBtn.textContent = "Save";
