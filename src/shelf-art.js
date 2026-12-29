@@ -15,7 +15,6 @@ const GRID = 6; // px per cell of the coarse grid used to track what is covered
 // The arrangements people can choose from, in the order they are shown.
 export const SHAPES = {
   spread: "Spread out",
-  layered: "Layered",
   stack: "Stack",
   orbit: "Orbit",
   fan: "Fan",
@@ -124,8 +123,7 @@ const OFFCUTS = {
   }],
 };
 const FILL_OFFCUTS = ["card", "tall", "half", "circle"];
-const ALL_OFFCUTS = Object.keys(OFFCUTS);
-const LOOSE_OFFCUTS = ALL_OFFCUTS.filter((k) => k !== "card" && k !== "tall");
+const LOOSE_OFFCUTS = Object.keys(OFFCUTS).filter((k) => k !== "card" && k !== "tall");
 
 // Tiny copy of the photo, for reading colours. Cached per photo.
 const thumbs = new WeakMap();
@@ -743,95 +741,6 @@ function drawSpread(bags, seed, W, H, pieces, paper) {
   return out;
 }
 
-// Small clusters: an offcut tucked under each subject, sometimes with an accent beside it.
-function drawLayered(bags, seed, W, H, pieces, paper) {
-  const R = rng(seed);
-  const [out, ox] = blank(W, H, paper);
-  const cols = Math.ceil(W / GRID);
-  const rows = Math.ceil(H / GRID);
-  const taken = new Uint8Array(cols * rows);
-  const inset = W * 0.06;
-  const patterned = bags.filter((b) => b.marks.patterns.length);
-  const vivid = patterned.filter((b) => paleness(b) < 0.5);
-  const pool = vivid.length ? vivid : patterned;
-  let deck = [];
-  let names = [];
-  const nextOffcut = (not) => {
-    for (let t = 0; t < 6 && pool.length; t++) {
-      if (!deck.length) deck = shuffle(R, pool);
-      if (!names.length) names = shuffle(R, ALL_OFFCUTS);
-      const bag = deck.pop();
-      if (bag === not && pool.length > 1) continue;
-      return { bag, piece: patternPiece(bag, names.pop(), R) };
-    }
-    return null;
-  };
-
-  const queue = subjectQueue(bags);
-  const groups = Math.max(3, Math.round(pieces / 2.7));
-  const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / groups) * 0.7;
-  for (let n = 0; n < groups && queue.length; n++) {
-    const { bag, subject } = queue[n % queue.length];
-    const top = subjectPiece(bag, subject);
-    const under = nextOffcut(bag);
-    const accent = under && R() < 0.75 ? nextOffcut(under.bag) : null;
-    const angle = R() * 6.283;
-    const topRot = (R() - 0.5) * 0.28;
-    const underRot = (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5;
-    const accentRot = R() * 6.283;
-    let done = false;
-    for (const zoom of [1.12, 0.95, 0.8, 0.66, 0.52]) {
-      if (done) break;
-      const fit = (piece, size) => {
-        const w = Math.min(size * Math.sqrt(piece.ratio), piece.maxWidth);
-        return [w, w / piece.ratio];
-      };
-      const [tw, th] = fit(top, unit * zoom * (subject.k === "text" ? 0.75 : 1));
-      const layers = [];
-      if (under) {
-        const [w, h] = fit(under.piece, unit * zoom * 0.95);
-        layers.push({
-          ...under, w, h, rot: underRot,
-          dx: Math.cos(angle) * (tw * 0.5 + w * 0.12),
-          dy: Math.sin(angle) * (th * 0.5 + h * 0.12),
-        });
-      }
-      if (accent) {
-        const base = layers[0];
-        const [w, h] = fit(accent.piece, Math.min(unit * zoom * 0.42, Math.sqrt(tw * th) * 0.5));
-        const a = angle + (R() - 0.5) * 1.1;
-        layers.push({
-          ...accent, w, h, rot: accentRot,
-          dx: base.dx + Math.cos(a) * base.w * 0.42,
-          dy: base.dy + Math.sin(a) * base.h * 0.42,
-        });
-      }
-      // The subject always goes on last, so nothing hides it
-      layers.push({ bag, piece: top, w: tw, h: th, rot: topRot, dx: 0, dy: 0 });
-
-      const seen = new Map();
-      for (const l of layers) {
-        l.path = l.piece.path(l.w, l.h);
-        for (const [i, j] of cellsOf(l.path, l.w, l.h, l.rot, W * 0.018)) {
-          const cell = [i + ((l.dx / GRID) | 0), j + ((l.dy / GRID) | 0)];
-          seen.set(cell.join(), cell);
-        }
-      }
-      const cells = [...seen.values()];
-      for (let t = 0; t < 420 && !done; t++) {
-        const u = (R() * cols) | 0;
-        const v = (R() * rows) | 0;
-        if (!claim(taken, cols, rows, inset / GRID, cells, u, v)) continue;
-        for (const l of layers) {
-          stamp(ox, l.bag.img, l.piece, l.path, l.w, l.h, u * GRID + l.dx, v * GRID + l.dy, l.rot);
-        }
-        done = true;
-      }
-    }
-  }
-  return out;
-}
-
 // One big shape filled with offcuts, with whole subjects laid on top.
 function drawSolid(bags, seed, W, H, pieces, paper, shape) {
   const R = rng(seed * 31 + 7);
@@ -980,6 +889,6 @@ function drawSolid(bags, seed, W, H, pieces, paper, shape) {
 export function shelfArt(shelf, { seed, width, height, shape, pieces, paper }) {
   // One order per seed, so changing the detail adds or drops bags instead of swapping them all.
   const bags = shuffle(rng(seed * 7 + 3), takeTurns(shelf, seed));
-  const draw = { spread: drawSpread, layered: drawLayered }[shape] || drawSolid;
+  const draw = shape === "spread" ? drawSpread : drawSolid;
   return draw(bags, seed, width, height, pieces, paper, shape);
 }

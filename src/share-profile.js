@@ -52,7 +52,7 @@ function fittedArt(bags, [maxW, maxH], options) {
     return { art, box: inkBox(art) };
   };
   const first = at(1);
-  if (options.shape === "spread" || options.shape === "layered") return first;
+  if (options.shape === "spread") return first;
   const scale = Math.min(maxW / first.box[2], maxH / first.box[3]);
   return Math.abs(scale - 1) < 0.03 ? first : at(scale);
 }

@@ -2019,7 +2019,9 @@ h2{ margin:0; font-size: 20px; line-height:1.2; }
   gap: 6px;
 }
 .profileShareRow{ grid-template-columns: repeat(4, 1fr); }
-.profileShareRow[aria-labelledby="psShape"]{ grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 760px){
+  .profileShareRow[aria-labelledby="psShape"]{ grid-template-columns: repeat(3, 1fr); }
+}
 .profileShareGroup button{
   height: 42px;
   padding: 0 4px;
