@@ -270,17 +270,23 @@ const takeTurns = (bags, seed) => bags.map((bag, i) => {
   return { ...bag, marks: { ...bag.marks, subjects: [...subjects.slice(lead), ...subjects.slice(0, lead)] } };
 });
 
-// Every bag's leading subject first, then every bag's second, and so on.
-function subjectQueue(bags, R) {
-  const decks = bags.map((bag) => bag.marks.subjects);
-  const order = shuffle(R, bags.map((_, i) => i));
+// Every bag's leading subject first, then every bag's second, and so on. Bags that share
+// a design have identical marks, so repeats of the same cutout wait until the end.
+function subjectQueue(bags) {
   const queue = [];
+  const repeats = [];
+  const seen = new Set();
   for (let round = 0; round < 4; round++) {
-    for (const i of order) {
-      if (decks[i][round]) queue.push({ bag: bags[i], subject: decks[i][round], round });
+    for (const bag of bags) {
+      const subject = bag.marks.subjects[round];
+      if (!subject) continue;
+      const cut = subject.label + (subject.p || subject.b);
+      const repeat = seen.has(cut) && !subject.label.startsWith("whole ");
+      (repeat ? repeats : queue).push({ bag, subject, round });
+      seen.add(cut);
     }
   }
-  return queue;
+  return [...queue, ...repeats];
 }
 
 // Grid cells a rotated piece covers, relative to its centre.
@@ -660,14 +666,13 @@ const FORMS = {
 
 // ── Putting it together ─────────────────────────────────────────────────────
 
-// Each of these draws one artwork; `used` on the canvas lists the bags with a subject in it.
+// Each of these draws one artwork.
 
 function blank(W, H, paper) {
   const out = makeCanvas(W, H);
   const ox = out.getContext("2d");
   ox.fillStyle = paper;
   ox.fillRect(0, 0, W, H);
-  out.used = new Set();
   return [out, ox];
 }
 
@@ -692,11 +697,11 @@ function drawSpread(bags, seed, W, H, pieces, paper) {
   const inset = W * 0.06;
   const todo = [];
 
-  for (const { bag, subject, round } of subjectQueue(bags, R).slice(0, Math.round(pieces * 0.5))) {
+  for (const { bag, subject, round } of subjectQueue(bags).slice(0, Math.round(pieces * 0.5))) {
     const isText = subject.k === "text";
     const boxed = subject.k === "rect" || subject.k === "round";
     todo.push({
-      bag, piece: subjectPiece(bag, subject), subject: true, first: round === 0,
+      bag, piece: subjectPiece(bag, subject),
       scale: isText ? 0.8 : boxed ? 1.15 : round === 0 ? 1.5 : 1.2,
       rot: (R() - 0.5) * (isText ? 0.16 : 0.3),
     });
@@ -714,11 +719,10 @@ function drawSpread(bags, seed, W, H, pieces, paper) {
       rot: (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5,
     });
   }
-  // Biggest first, but every bag's main subject goes ahead of the rest
-  todo.sort((a, b) => (b.first ? 9 : 0) - (a.first ? 9 : 0) || b.scale - a.scale);
+  todo.sort((a, b) => b.scale - a.scale);
 
   const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / Math.max(todo.length, 1));
-  for (const { bag, piece, subject, scale, rot } of todo) {
+  for (const { bag, piece, scale, rot } of todo) {
     let done = false;
     for (const zoom of [1, 0.86, 0.72, 0.6, 0.48]) {
       if (done) break;
@@ -732,7 +736,6 @@ function drawSpread(bags, seed, W, H, pieces, paper) {
         const v = (R() * rows) | 0;
         if (!claim(taken, cols, rows, (inset / GRID) * 0.7, cells, u, v)) continue;
         stamp(ox, bag.img, piece, path, w, h, u * GRID, v * GRID, rot);
-        if (subject) out.used.add(bag);
         done = true;
       }
     }
@@ -764,7 +767,7 @@ function drawLayered(bags, seed, W, H, pieces, paper) {
     return null;
   };
 
-  const queue = subjectQueue(bags, R);
+  const queue = subjectQueue(bags);
   const groups = Math.max(3, Math.round(pieces / 2.7));
   const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / groups) * 0.7;
   for (let n = 0; n < groups && queue.length; n++) {
@@ -777,9 +780,7 @@ function drawLayered(bags, seed, W, H, pieces, paper) {
     const underRot = (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5;
     const accentRot = R() * 6.283;
     let done = false;
-    const zooms = [1.12, 0.95, 0.8, 0.66, 0.52];
-    if (!out.used.has(bag)) zooms.push(0.44, 0.36);
-    for (const zoom of zooms) {
+    for (const zoom of [1.12, 0.95, 0.8, 0.66, 0.52]) {
       if (done) break;
       const fit = (piece, size) => {
         const w = Math.min(size * Math.sqrt(piece.ratio), piece.maxWidth);
@@ -817,14 +818,13 @@ function drawLayered(bags, seed, W, H, pieces, paper) {
         }
       }
       const cells = [...seen.values()];
-      for (let t = 0; t < (zoom < 0.5 ? 900 : 420) && !done; t++) {
+      for (let t = 0; t < 420 && !done; t++) {
         const u = (R() * cols) | 0;
         const v = (R() * rows) | 0;
         if (!claim(taken, cols, rows, inset / GRID, cells, u, v)) continue;
         for (const l of layers) {
           stamp(ox, l.bag.img, l.piece, l.path, l.w, l.h, u * GRID + l.dx, v * GRID + l.dy, l.rot);
         }
-        out.used.add(bag);
         done = true;
       }
     }
@@ -937,22 +937,20 @@ function drawSolid(bags, seed, W, H, pieces, paper, shape) {
   const unit = Math.sqrt((area * GRID * GRID) / Math.max(5, pieces * 0.42));
   const want = Math.max(3, Math.round(pieces * 0.3));
   let count = 0;
-  for (const { bag, subject } of subjectQueue(bags, R)) {
+  for (const { bag, subject } of subjectQueue(bags)) {
     if (count >= want) break;
     const piece = subjectPiece(bag, subject);
     const isText = subject.k === "text";
     const rot = (R() - 0.5) * (isText ? 0.2 : 0.36);
     const lean = R() < 0.3 ? 0.78 : 0.97;
-    // Shrink and lean further for a bag that isn't in the artwork yet
-    const zooms = out.used.has(bag) ? [1.1, 0.9, 0.72, 0.56] : [1.1, 0.9, 0.72, 0.56, 0.46, 0.38, 0.32];
     let done = false;
-    for (const zoom of zooms) {
+    for (const zoom of [1.1, 0.9, 0.72, 0.56]) {
       if (done) break;
       const w = Math.min(unit * zoom * Math.sqrt(piece.ratio) * (isText ? 0.75 : 1), piece.maxWidth);
       const h = w / piece.ratio;
       const path = piece.path(w, h);
       const cells = cellsOf(path, w, h, rot, W * 0.02);
-      for (let t = 0; t < (zoom < 0.5 ? 700 : 220) && !done; t++) {
+      for (let t = 0; t < 220 && !done; t++) {
         const u = (R() * cols) | 0;
         const v = (R() * rows) | 0;
         if (!inside[v * cols + u]) continue;
@@ -967,10 +965,9 @@ function drawSolid(bags, seed, W, H, pieces, paper, shape) {
           }
           within += inside[b * cols + a];
         }
-        if (!fits || within < cells.length * (zoom < 0.5 ? 0.78 : lean)) continue;
+        if (!fits || within < cells.length * lean) continue;
         for (const [i, j] of cells) taken[(v + j) * cols + u + i] = 1;
         stamp(ox, bag.img, piece, path, w, h, u * GRID, v * GRID, rot);
-        out.used.add(bag);
         count++;
         done = true;
       }
@@ -979,17 +976,10 @@ function drawSolid(bags, seed, W, H, pieces, paper, shape) {
   return out;
 }
 
-// Retries with more, smaller pieces until every bag has a subject in the artwork.
-export function shelfArt(shelf, { seed, width, height, shape, paper }) {
-  const bags = takeTurns(shelf, seed);
+// `pieces` sets the level of detail: fewer pieces are bigger and show fewer bags.
+export function shelfArt(shelf, { seed, width, height, shape, pieces, paper }) {
+  // One order per seed, so changing the detail adds or drops bags instead of swapping them all.
+  const bags = shuffle(rng(seed * 7 + 3), takeTurns(shelf, seed));
   const draw = { spread: drawSpread, layered: drawLayered }[shape] || drawSolid;
-  const perBag = { spread: 2.2, layered: 2.8 }[shape] || 3.6;
-  let best = null;
-  for (let t = 0; t < 8; t++) {
-    const pieces = Math.max(30, Math.ceil(bags.length * perBag * (1 + t * 0.15)));
-    const art = draw(bags, seed + t * 1000, width, height, pieces, paper, shape);
-    if (!best || art.used.size > best.used.size) best = art;
-    if (best.used.size === bags.length) break;
-  }
-  return best;
+  return draw(bags, seed, width, height, pieces, paper, shape);
 }

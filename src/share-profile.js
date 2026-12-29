@@ -1,6 +1,6 @@
 // "Share profile" sheet: turns the bags on a shelf into one artwork to copy, share
 // or download. Loaded on demand by main.js, for signed-in owners only.
-import { shelfArt, guessMarks, shuffle, rng, SHAPES } from "./shelf-art.js";
+import { shelfArt, guessMarks, SHAPES } from "./shelf-art.js";
 import bagMarks from "./data/bag-marks.json";
 
 const PAPER = "#F6F0E6";
@@ -50,9 +50,9 @@ export function createShareProfile({ getImage }) {
           <h3 id="psShape">Shape</h3>
           <div class="profileShareRow" role="group" aria-labelledby="psShape">${chips(SHAPES, "shape")}</div>
         </div>
-        <div class="profileShareCount">
-          <label for="psCount">Number of bags <output for="psCount"></output></label>
-          <input id="psCount" type="range" min="1" step="1" />
+        <div class="profileShareDetail">
+          <label for="psDetail">Detail <output for="psDetail"></output></label>
+          <input id="psDetail" type="range" min="8" max="50" value="34" />
         </div>
         <div class="profileShareActions">
           <button type="button" data-act="copy">Copy link</button>
@@ -66,13 +66,12 @@ export function createShareProfile({ getImage }) {
 
   const $ = (s) => dialog.querySelector(s);
   const preview = $(".profileSharePreview img");
-  const slider = $("#psCount");
+  const slider = $("#psDetail");
   const status = $(".profileShareStatus");
   const rows = [...dialog.querySelectorAll(".profileShareRow")];
   const fileButtons = ["instagram", "download"].map((a) => $(`[data-act=${a}]`));
 
   let bags = [];
-  let coversShelf = false; // every coffee on the shelf can be used
   let username = "";
   let shape = "orbit";
   let size = "story";
@@ -111,10 +110,7 @@ export function createShareProfile({ getImage }) {
   }
 
   function updateControls() {
-    const count = Number(slider.value);
-    const text = coversShelf && count === bags.length ? `All ${count}` : String(count);
-    $("output").textContent = text;
-    slider.setAttribute("aria-valuetext", `${text} ${count === 1 ? "bag" : "bags"}`);
+    $("output").textContent = slider.value;
     dialog.querySelectorAll("[data-size]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size === size));
     dialog.querySelectorAll("[data-shape]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.shape === shape));
   }
@@ -134,15 +130,14 @@ export function createShareProfile({ getImage }) {
 
     const { w, h, art, link, linkWidth, font } = SIZES[size];
     const [ax, ay, aw, ah] = art;
-    // One order per shuffle, so moving the slider adds or drops bags instead of swapping them all.
-    const chosen = shuffle(rng(seed * 7 + 3), bags).slice(0, Number(slider.value));
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(shelfArt(chosen, { seed, width: aw, height: ah, shape, paper: PAPER }), ax, ay);
+    const pieces = Number(slider.value);
+    ctx.drawImage(shelfArt(bags, { seed, width: aw, height: ah, shape, pieces, paper: PAPER }), ax, ay);
     ctx.fillStyle = "#000";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -155,7 +150,7 @@ export function createShareProfile({ getImage }) {
     preview.width = w;
     preview.height = h;
     preview.style.setProperty("--ratio", w / h);
-    preview.alt = `${SHAPES[shape]} artwork cut from ${chosen.length} coffee ${chosen.length === 1 ? "bag" : "bags"}`;
+    preview.alt = `${SHAPES[shape]} artwork cut from coffee bags`;
     preview.src = URL.createObjectURL(blob);
     preview.classList.remove("drawing");
     // Ready before the tap, because iOS only opens its share menu straight from one.
@@ -239,11 +234,7 @@ export function createShareProfile({ getImage }) {
     }));
     bags = loaded.filter(Boolean);
     if (!bags.length) return false;
-    coversShelf = bags.length === items.length;
     username = name;
-    slider.max = bags.length;
-    slider.value = bags.length;
-    $(".profileShareCount").hidden = bags.length < 2;
     dialog.showModal();
     draw();
     return true;
