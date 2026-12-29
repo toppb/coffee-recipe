@@ -1935,3 +1935,217 @@ h2{ margin:0; font-size: 20px; line-height:1.2; }
     max-height: calc(100dvh - 48px);
   }
 }
+
+/* ── Share profile sheet ─────────────────────────────────────────────────── */
+.profileShare{
+  width: min(780px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.profileShare *{ box-sizing: border-box; }
+.profileShare::backdrop{ background: rgba(0,0,0,0.55); }
+.profileShare button{
+  font-family: inherit;
+  cursor: pointer;
+}
+.profileShare button:focus-visible{
+  outline: 3px solid #0a49b0;
+  outline-offset: 1px;
+}
+.profileShare .closeBtn{
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 2;
+  font-family: revert;
+}
+/* Bigger tap area than the circle */
+.profileShareClose::after{
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.profileShareBody{
+  --preview: min(66vh, 540px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  align-items: center;
+}
+.profileSharePreview{
+  height: var(--preview);
+  min-width: 0;
+  display: grid;
+  place-items: center;
+}
+.profileSharePreview img{
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--preview);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+}
+.profileSharePreview img:not([src]){ display: none; }
+.profileShareOptions{
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 48px; /* clears the close button */
+}
+.profileShareGroup h3{
+  margin: 0 0 7px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.profileShareMix,
+.profileShareRow{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.profileShareRow{ grid-template-columns: repeat(4, 1fr); }
+.profileShareGroup button{
+  height: 42px;
+  padding: 0 4px;
+  border: 1.5px solid rgba(0,0,0,0.12);
+  border-radius: 21px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.profileShareGroup button[aria-pressed=true]{
+  background: #1b1b1b;
+  color: #fff;
+}
+.profileShareCount[hidden]{ display: none; }
+.profileShareCount label{
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.profileShareCount input{
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: #1b1b1b;
+}
+.profileShareActions{
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.profileShareActions button{
+  height: 50px;
+  padding: 0 6px;
+  border: 1.5px solid rgba(0,0,0,0.12);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.profileShareActions .profileShareMain{
+  background: #1b1b1b;
+  color: #fff;
+}
+@media (hover: hover){
+  .profileShareGroup button:not([aria-pressed=true]):hover,
+  .profileShareActions button:not(.profileShareMain):hover{
+    background: rgba(0,0,0,0.04);
+  }
+}
+.profileShareStatus{
+  margin: 0;
+  min-height: 21px;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px){
+  .profileShare{
+    padding: 0 16px;
+    max-height: calc(100dvh - 16px);
+  }
+  .profileShare .closeBtn{
+    top: 16px;
+    right: 16px;
+  }
+  .profileShareBody{
+    --preview: clamp(150px, calc(100dvh - 332px), 460px);
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding-top: 16px;
+  }
+  /* As large as the size allows without running under the close button */
+  .profileSharePreview img{
+    max-width: min(100%, max(100% - 88px, (var(--preview) - 88px) * var(--ratio, 1)));
+  }
+  .profileShareOptions{
+    position: relative;
+    gap: 10px;
+    padding-top: 0;
+  }
+  .profileShareGroup{
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    align-items: center;
+  }
+  .profileShareGroup h3{ margin: 0; }
+  .profileShareGroup button{ height: 40px; }
+  /* One row that swipes sideways and fades at the edge when there is more */
+  .profileShareRow{
+    --fade: 0px;
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: -4px -16px -4px -4px;
+    padding: 4px 32px 4px 4px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade), #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 var(--fade), #000 calc(100% - 36px), transparent);
+  }
+  .profileShareRow::-webkit-scrollbar{ display: none; }
+  .profileShareRow.scrolled{ --fade: 20px; }
+  .profileShareRow button{
+    flex: none;
+    padding: 0 16px;
+  }
+  .profileShareActions{
+    position: sticky;
+    bottom: 0;
+    padding: 6px 0 12px;
+    background: #fff;
+  }
+  /* Messages float over the preview so the sheet never changes height */
+  .profileShareStatus{
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 18px);
+    z-index: 1;
+    width: fit-content;
+    min-height: 0;
+    margin: auto;
+    padding: 8px 14px;
+    border-radius: 14px;
+    background: #1b1b1b;
+    color: #fff;
+  }
+  .profileShareStatus:empty{ padding: 0; }
+}

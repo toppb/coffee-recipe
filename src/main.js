@@ -1529,6 +1529,7 @@ async function main() {
     emptyCanvasOverlay.style.display = baseItems.length === 0 && isOwner ? "flex" : "none";
     emptyVisitorOverlay.style.display = baseItems.length === 0 && !isOwner ? "flex" : "none";
     if (typeof window.__brewistUpdateProgressNudge === "function") window.__brewistUpdateProgressNudge();
+    updateShareProfileBtn();
   }
 
   // ── Auth UI (signup + signin) ─────────────────────────────────────────
@@ -1654,6 +1655,14 @@ async function main() {
   authBtn.type = "button";
   authBtn.textContent = authSession ? "Log out" : "Log in";
   authBtn.style.display = hasSupabase && !isLanding && !isNotFound ? "block" : "none";
+
+  // Shown by updateShareProfileBtn, to signed-in owners with bags that can be cut up
+  const shareProfileBtn = document.createElement("button");
+  shareProfileBtn.className = "auth-btn";
+  shareProfileBtn.type = "button";
+  shareProfileBtn.textContent = "Share";
+  shareProfileBtn.style.display = "none";
+  authActions.appendChild(shareProfileBtn);
   authActions.appendChild(authBtn);
 
   const signupBtn = document.createElement("button");
@@ -2891,7 +2900,47 @@ async function main() {
   function updateAddBtnVisibility() {
     addBtn.style.display = hasSupabase && authSession && isOwner ? "flex" : "none";
     homeBtn.style.display = hasSupabase && authSession && !isOwner ? "flex" : "none";
+    updateShareProfileBtn();
   }
+
+  // ── Share profile ─────────────────────────────────────────────────────────
+  let openShareProfile = null;
+
+  async function updateShareProfileBtn() {
+    const allowed = () => hasSupabase && authSession && isOwner && baseItems.length > 0;
+    if (!allowed()) {
+      shareProfileBtn.style.display = "none";
+      return;
+    }
+    const module = await import("./share-profile.js").catch(() => null);
+    shareProfileBtn.style.display =
+      module && allowed() && module.shareableItems(baseItems).length ? "block" : "none";
+  }
+
+  async function getBagImage(item) {
+    // Plain <img> fallbacks in the cache can't be read back from a canvas, so skip them
+    const cached = imageCache.get(item.number);
+    if (cached instanceof ImageBitmap) return cached;
+    const resp = await fetch(item.img);
+    if (!resp.ok) return null;
+    return createImageBitmap(await resp.blob());
+  }
+
+  shareProfileBtn.addEventListener("click", async () => {
+    shareProfileBtn.disabled = true;
+    shareProfileBtn.textContent = "Loading…";
+    let opened = false;
+    try {
+      const { createShareProfile } = await import("./share-profile.js");
+      openShareProfile ||= createShareProfile({ getImage: getBagImage });
+      opened = await openShareProfile(baseItems, viewingProfile?.username || "");
+    } catch (err) {
+      console.error(err);
+    }
+    shareProfileBtn.disabled = false;
+    shareProfileBtn.textContent = opened ? "Share" : "Couldn't load";
+    if (!opened) setTimeout(() => { shareProfileBtn.textContent = "Share"; }, 2500);
+  });
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
