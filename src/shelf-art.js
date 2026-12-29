@@ -14,7 +14,7 @@ const GRID = 6; // px per cell of the coarse grid used to track what is covered
 
 // The arrangements people can choose from, in the order they are shown.
 export const SHAPES = {
-  spread: "Spread out",
+  spread: "Spread",
   stack: "Stack",
   orbit: "Orbit",
   fan: "Fan",
