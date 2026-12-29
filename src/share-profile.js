@@ -5,12 +5,13 @@ import bagMarks from "./data/bag-marks.json";
 
 const PAPER = "#F6F0E6";
 
-// `fit` is the most room the artwork may take. The artwork and the link under it are centred
-// on `middle` as one group. Story stays clear of Instagram's own buttons at the top and bottom.
+// `fit` is the most room the artwork may take, centred on `middle`. `link` is the centre and
+// widest size of the profile link, which stays put whatever the artwork does. Story stays
+// clear of Instagram's own buttons at the top and bottom.
 const SIZES = {
-  portrait: { w: 1080, h: 1350, fit: [940, 1100], middle: [540, 675], font: 42, gap: 58 },
-  square: { w: 1080, h: 1080, fit: [940, 860], middle: [540, 540], font: 38, gap: 46 },
-  story: { w: 1080, h: 1920, fit: [940, 1290], middle: [540, 920], font: 48, gap: 72 },
+  portrait: { w: 1080, h: 1350, fit: [940, 1100], middle: [540, 625], font: 42, link: [540, 1254, 980] },
+  square: { w: 1080, h: 1080, fit: [940, 860], middle: [540, 498], font: 38, link: [540, 993, 980] },
+  story: { w: 1080, h: 1920, fit: [940, 1200], middle: [540, 860], font: 48, link: [540, 1556, 980] },
   wide: { w: 1920, h: 1080, fit: [1000, 940], middle: [600, 540], font: 52, link: [1500, 540, 700] },
 };
 
@@ -166,7 +167,7 @@ export function createShareProfile({ getImage }) {
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     if (id !== drawId) return;
 
-    const { w, h, fit, middle, font, gap, link } = SIZES[size];
+    const { w, h, fit, middle, font, link } = SIZES[size];
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
@@ -176,14 +177,13 @@ export function createShareProfile({ getImage }) {
     const pieces = Number(slider.value);
     const { art, box: [bx, by, bw, bh] } = fittedArt(bags, fit, { seed, shape, pieces, paper: PAPER });
     const left = Math.round(middle[0] - bw / 2);
-    const top = Math.round(middle[1] - (link ? bh : bh + gap + font) / 2);
+    const top = Math.round(middle[1] - bh / 2);
     ctx.drawImage(art, bx, by, bw, bh, left, top, bw, bh);
     ctx.fillStyle = "#000";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `400 ${font}px 'Public Sans', sans-serif`;
-    const [linkX, linkY, linkWidth] = link || [w / 2, top + bh + gap + font / 2, w - 100];
-    ctx.fillText(`Brewist.co/${username}`, linkX, linkY + 2, linkWidth);
+    ctx.fillText(`Brewist.co/${username}`, link[0], link[1] + 2, link[2]);
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (id !== drawId || !blob) return;
