@@ -9,9 +9,9 @@ const PAPER = "#F6F0E6";
 // widest size of the profile link, which stays put whatever the artwork does. Story stays
 // clear of Instagram's own buttons at the top and bottom.
 const SIZES = {
-  portrait: { w: 1080, h: 1350, fit: [940, 1100], middle: [540, 625], font: 42, link: [540, 1254, 980] },
-  square: { w: 1080, h: 1080, fit: [940, 860], middle: [540, 498], font: 38, link: [540, 993, 980] },
-  story: { w: 1080, h: 1920, fit: [940, 1200], middle: [540, 860], font: 48, link: [540, 1556, 980] },
+  portrait: { w: 1080, h: 1350, fit: [940, 1100], middle: [540, 625], font: 42, link: [540, 1280, 980] },
+  square: { w: 1080, h: 1080, fit: [940, 860], middle: [540, 498], font: 38, link: [540, 1014, 980] },
+  story: { w: 1080, h: 1920, fit: [940, 1200], middle: [540, 860], font: 48, link: [540, 1600, 980] },
   wide: { w: 1920, h: 1080, fit: [1000, 940], middle: [600, 540], font: 52, link: [1500, 540, 700] },
 };
 
