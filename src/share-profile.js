@@ -5,18 +5,56 @@ import bagMarks from "./data/bag-marks.json";
 
 const PAPER = "#F6F0E6";
 
-// art = where the artwork goes [x, y, w, h]; link = centre of the profile link
+// `fit` is the most room the artwork may take. The artwork and the link under it are centred
+// on `middle` as one group. Story stays clear of Instagram's own buttons at the top and bottom.
 const SIZES = {
-  story: { w: 1080, h: 1920, art: [0, 120, 1080, 1480], link: [540, 1690], font: 48, linkWidth: 980 },
-  portrait: { w: 1080, h: 1350, art: [0, 10, 1080, 1170], link: [540, 1240], font: 42, linkWidth: 980 },
-  square: { w: 1080, h: 1080, art: [60, 0, 960, 930], link: [540, 985], font: 38, linkWidth: 980 },
-  wide: { w: 1920, h: 1080, art: [60, 0, 1080, 1080], link: [1480, 540], font: 52, linkWidth: 700 },
+  portrait: { w: 1080, h: 1350, fit: [940, 1100], middle: [540, 675], font: 42, gap: 58 },
+  square: { w: 1080, h: 1080, fit: [940, 860], middle: [540, 540], font: 38, gap: 46 },
+  story: { w: 1080, h: 1920, fit: [940, 1290], middle: [540, 920], font: 48, gap: 72 },
+  wide: { w: 1920, h: 1080, fit: [1000, 940], middle: [600, 540], font: 52, link: [1500, 540, 700] },
 };
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);
 const SIZE_NAMES = Object.fromEntries(Object.keys(SIZES).map((s) => [s, title(s)]));
 const chips = (names, key) => Object.entries(names).map(([id, name]) =>
   `<button type="button" data-${key}="${id}" aria-pressed="false">${name}</button>`).join("");
+
+// The part of a canvas that isn't blank paper: [x, y, width, height].
+function inkBox(canvas) {
+  const step = 4;
+  const small = document.createElement("canvas");
+  small.width = Math.ceil(canvas.width / step);
+  small.height = Math.ceil(canvas.height / step);
+  const ctx = small.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, small.width, small.height);
+  const { data } = ctx.getImageData(0, 0, small.width, small.height);
+  let [x0, y0, x1, y1] = [small.width, small.height, 0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    const change = Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2]);
+    if (change < 14) continue;
+    const x = (i / 4) % small.width;
+    const y = (i / 4 / small.width) | 0;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+  }
+  if (x1 <= x0) return [0, 0, canvas.width, canvas.height];
+  return [x0 * step, y0 * step, (x1 - x0) * step, (y1 - y0) * step];
+}
+
+// Draws the artwork to fill `fit`. Solid shapes leave uneven room around themselves, so they
+// are drawn again at the size that fits rather than enlarged, which would blur the photos.
+function fittedArt(bags, [maxW, maxH], options) {
+  const width = Math.round(maxW / 0.88); // the art keeps 6% of its width clear on each side
+  const height = Math.round(maxH + width * 0.12);
+  const at = (scale) => {
+    const art = shelfArt(bags, { ...options, width: Math.round(width * scale), height: Math.round(height * scale) });
+    return { art, box: inkBox(art) };
+  };
+  const first = at(1);
+  if (options.shape === "spread" || options.shape === "layered") return first;
+  const scale = Math.min(maxW / first.box[2], maxH / first.box[3]);
+  return Math.abs(scale - 1) < 0.03 ? first : at(scale);
+}
 
 // Marks belong to one exact photo. Replacing a photo changes the ?v= in its URL, so the
 // old marks stop matching and guessMarks takes over, as it does for new coffees.
@@ -74,7 +112,7 @@ export function createShareProfile({ getImage }) {
   let bags = [];
   let username = "";
   let shape = "orbit";
-  let size = "story";
+  let size = "portrait";
   let seed = 1 + Math.floor(Math.random() * 9999);
   let file = null;
   let drawId = 0;
@@ -128,8 +166,7 @@ export function createShareProfile({ getImage }) {
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     if (id !== drawId) return;
 
-    const { w, h, art, link, linkWidth, font } = SIZES[size];
-    const [ax, ay, aw, ah] = art;
+    const { w, h, fit, middle, font, gap, link } = SIZES[size];
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
@@ -137,12 +174,16 @@ export function createShareProfile({ getImage }) {
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, w, h);
     const pieces = Number(slider.value);
-    ctx.drawImage(shelfArt(bags, { seed, width: aw, height: ah, shape, pieces, paper: PAPER }), ax, ay);
+    const { art, box: [bx, by, bw, bh] } = fittedArt(bags, fit, { seed, shape, pieces, paper: PAPER });
+    const left = Math.round(middle[0] - bw / 2);
+    const top = Math.round(middle[1] - (link ? bh : bh + gap + font) / 2);
+    ctx.drawImage(art, bx, by, bw, bh, left, top, bw, bh);
     ctx.fillStyle = "#000";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `400 ${font}px 'Public Sans', sans-serif`;
-    ctx.fillText(`Brewist.co/${username}`, link[0], link[1] + 2, linkWidth);
+    const [linkX, linkY, linkWidth] = link || [w / 2, top + bh + gap + font / 2, w - 100];
+    ctx.fillText(`Brewist.co/${username}`, linkX, linkY + 2, linkWidth);
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (id !== drawId || !blob) return;
