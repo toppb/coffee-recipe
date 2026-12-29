@@ -674,17 +674,6 @@ function blank(W, H, paper) {
   return [out, ox];
 }
 
-// Marks cells as taken, once `cells` fit around (u, v) without touching the margin.
-function claim(taken, cols, rows, margin, cells, u, v) {
-  for (const [i, j] of cells) {
-    const a = u + i;
-    const b = v + j;
-    if (a < margin || b < margin || a >= cols - margin || b >= rows - margin || taken[b * cols + a]) return false;
-  }
-  for (const [i, j] of cells) taken[(v + j) * cols + u + i] = 1;
-  return true;
-}
-
 // Separate cut-outs scattered over the paper: half whole subjects, half offcuts.
 function drawSpread(bags, seed, W, H, pieces, paper) {
   const R = rng(seed);
@@ -693,49 +682,88 @@ function drawSpread(bags, seed, W, H, pieces, paper) {
   const rows = Math.ceil(H / GRID);
   const taken = new Uint8Array(cols * rows);
   const inset = W * 0.06;
-  const todo = [];
+  const margin = (inset / GRID) * 0.7;
+  const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / pieces);
 
-  for (const { bag, subject, round } of subjectQueue(bags).slice(0, Math.round(pieces * 0.5))) {
+  // Width a piece would like, and the width its photo is sharp enough for
+  const sizeOf = (piece, scale) => {
+    const ideal = Math.min(unit * scale * Math.sqrt(0.6 * piece.ratio), W * 0.46, H * 0.4 * piece.ratio);
+    return { ideal, w: Math.min(ideal, piece.maxWidth) };
+  };
+  const tooSmall = ({ ideal, w }) => w < ideal * 0.6;
+
+  // With few pieces, cut-outs too small to hold their own wait until the others are used
+  const subjects = subjectQueue(bags).map(({ bag, subject, round }) => {
     const isText = subject.k === "text";
     const boxed = subject.k === "rect" || subject.k === "round";
-    todo.push({
-      bag, piece: subjectPiece(bag, subject),
-      scale: isText ? 0.8 : boxed ? 1.15 : round === 0 ? 1.5 : 1.2,
-      rot: (R() - 0.5) * (isText ? 0.16 : 0.3),
-    });
-  }
+    const piece = subjectPiece(bag, subject);
+    const scale = isText ? 0.8 : boxed ? 1.15 : round === 0 ? 1.5 : 1.2;
+    return { bag, piece, scale, isText, ...sizeOf(piece, scale) };
+  });
+  const todo = [...subjects.filter((s) => !tooSmall(s)), ...subjects.filter(tooSmall)]
+    .slice(0, Math.round(pieces * 0.5))
+    .map((s) => ({ ...s, rot: (R() - 0.5) * (s.isText ? 0.16 : 0.3) }));
+
   const patterned = bags.filter((b) => b.marks.patterns.length);
   let names = [];
   let deck = [];
   while (todo.length < pieces && patterned.length) {
     if (!names.length) names = shuffle(R, LOOSE_OFFCUTS);
-    if (!deck.length) deck = shuffle(R, patterned);
-    const bag = deck.pop();
-    const piece = patternPiece(bag, names.pop(), R);
-    todo.push({
-      bag, piece, scale: piece.scale * 0.95,
-      rot: (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5,
-    });
+    const name = names.pop();
+    let best = null;
+    for (let t = 0; t < 6 && (!best || tooSmall(best)); t++) {
+      if (!deck.length) deck = shuffle(R, patterned);
+      const bag = deck.pop();
+      const piece = patternPiece(bag, name, R);
+      const scale = piece.scale * 0.95;
+      const next = { bag, piece, scale, ...sizeOf(piece, scale) };
+      if (!best || next.w / next.ideal > best.w / best.ideal) best = next;
+    }
+    todo.push({ ...best, rot: (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5 });
   }
   todo.sort((a, b) => b.scale - a.scale);
 
-  const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / Math.max(todo.length, 1));
-  for (const { bag, piece, scale, rot } of todo) {
-    let done = false;
+  // A few pieces can't fill the paper, because photos are never enlarged past their own
+  // size. Gather them around the middle so the gaps between them stay small.
+  const gather = pieces < 25;
+  const fits = (cells, u, v) => cells.every(([i, j]) => {
+    const a = u + i;
+    const b = v + j;
+    return a >= margin && b >= margin && a < cols - margin && b < rows - margin && !taken[b * cols + a];
+  });
+  const offCentre = (u, v) => ((u / cols - 0.5) ** 4 + (v / rows - 0.5) ** 4);
+
+  for (const { bag, piece, w: full, rot } of todo) {
+    let spot = null;
     for (const zoom of [1, 0.86, 0.72, 0.6, 0.48]) {
-      if (done) break;
-      let w = Math.sqrt(unit * unit * 0.6 * scale * scale * piece.ratio) * zoom;
-      w *= Math.min(1, (W * 0.46) / w, (H * 0.4 * piece.ratio) / w, piece.maxWidth / w);
+      if (spot) break;
+      const w = full * zoom;
       const h = w / piece.ratio;
       const path = piece.path(w, h);
       const cells = cellsOf(path, w, h, rot, W * 0.02);
-      for (let t = 0; t < 300 && !done; t++) {
+      for (let t = 0; t < 300 && (gather || !spot); t++) {
         const u = (R() * cols) | 0;
         const v = (R() * rows) | 0;
-        if (!claim(taken, cols, rows, (inset / GRID) * 0.7, cells, u, v)) continue;
-        stamp(ox, bag.img, piece, path, w, h, u * GRID, v * GRID, rot);
-        done = true;
+        if (spot && offCentre(u, v) >= offCentre(...spot)) continue;
+        if (fits(cells, u, v)) spot = [u, v];
       }
+      if (!spot) continue;
+      // Slide in towards the middle until another piece is in the way
+      for (let moved = gather; moved;) {
+        moved = false;
+        const [u, v] = spot;
+        const du = Math.sign((cols >> 1) - u);
+        const dv = Math.sign((rows >> 1) - v);
+        for (const [a, b] of [[u + du, v + dv], [u + du, v], [u, v + dv]]) {
+          if ((a === u && b === v) || !fits(cells, a, b)) continue;
+          spot = [a, b];
+          moved = true;
+          break;
+        }
+      }
+      const [u, v] = spot;
+      for (const [i, j] of cells) taken[(v + j) * cols + u + i] = 1;
+      stamp(ox, bag.img, piece, path, w, h, u * GRID, v * GRID, rot);
     }
   }
   return out;
