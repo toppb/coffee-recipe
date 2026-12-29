@@ -76,7 +76,7 @@ export function createShareProfile({ getImage }) {
   let username = "";
   let shape = "orbit";
   let size = "story";
-  let seed = 1;
+  let seed = 1 + Math.floor(Math.random() * 9999);
   let file = null;
   let drawId = 0;
   let sliderTimer;
@@ -174,7 +174,8 @@ export function createShareProfile({ getImage }) {
     surprise() {
       const others = Object.keys(SHAPES).filter((s) => s !== shape);
       shape = others[Math.floor(Math.random() * others.length)];
-      seed = 1 + Math.floor(Math.random() * 9999);
+      // A step of 6n + 1 always moves on bags with two or three cutouts
+      seed += 1 + 6 * Math.floor(Math.random() * 999);
       draw();
     },
     shuffle() {
@@ -231,10 +232,10 @@ export function createShareProfile({ getImage }) {
   // Resolves to false if none of the photos could be loaded.
   return async function open(items, name) {
     const withPhoto = items.filter((item) => item.img);
-    const loaded = await Promise.all(withPhoto.map(async (item) => {
+    const loaded = await Promise.all(withPhoto.map(async (item, turn) => {
       const img = await getImage(item).catch(() => null);
       const marks = img && (marksFor(item) || guessMarks(img));
-      return marks && { img, marks };
+      return marks && { img, marks, turn };
     }));
     bags = loaded.filter(Boolean);
     if (!bags.length) return false;

@@ -263,11 +263,16 @@ function patternColour(bag) {
   return `rgb(${d[k]},${d[k + 1]},${d[k + 2]})`;
 }
 
-// Every bag's best subject first, then every bag's second, and so on. Drawings and
-// seals come before boxed labels, and plain lettering comes last.
+// Moves each bag on to its next subject, so consecutive seeds never lead with the same one.
+const takeTurns = (bags, seed) => bags.map((bag, i) => {
+  const { subjects } = bag.marks;
+  const lead = (seed + (bag.turn ?? i)) % subjects.length;
+  return { ...bag, marks: { ...bag.marks, subjects: [...subjects.slice(lead), ...subjects.slice(0, lead)] } };
+});
+
+// Every bag's leading subject first, then every bag's second, and so on.
 function subjectQueue(bags, R) {
-  const rank = (s) => (s.k === "text" ? 2 : s.k === "rect" || s.k === "round" ? 1 : 0);
-  const decks = bags.map((bag) => [...bag.marks.subjects].sort((p, q) => rank(p) - rank(q)));
+  const decks = bags.map((bag) => bag.marks.subjects);
   const order = shuffle(R, bags.map((_, i) => i));
   const queue = [];
   for (let round = 0; round < 4; round++) {
@@ -975,7 +980,8 @@ function drawSolid(bags, seed, W, H, pieces, paper, shape) {
 }
 
 // Retries with more, smaller pieces until every bag has a subject in the artwork.
-export function shelfArt(bags, { seed, width, height, shape, paper }) {
+export function shelfArt(shelf, { seed, width, height, shape, paper }) {
+  const bags = takeTurns(shelf, seed);
   const draw = { spread: drawSpread, layered: drawLayered }[shape] || drawSolid;
   const perBag = { spread: 2.2, layered: 2.8 }[shape] || 3.6;
   let best = null;
