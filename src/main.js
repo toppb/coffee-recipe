@@ -2914,7 +2914,7 @@ async function main() {
     }
     const module = await import("./share-profile.js").catch(() => null);
     shareProfileBtn.style.display =
-      module && allowed() && module.shareableItems(baseItems).length ? "block" : "none";
+      module && allowed() && module.canShareProfile(baseItems) ? "block" : "none";
   }
 
   async function getBagImage(item) {

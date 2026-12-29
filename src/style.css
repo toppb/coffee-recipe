@@ -1995,6 +1995,10 @@ h2{ margin:0; font-size: 20px; line-height:1.2; }
   box-shadow: 0 8px 32px rgba(0,0,0,0.15);
 }
 .profileSharePreview img:not([src]){ display: none; }
+.profileSharePreview img.drawing{
+  opacity: 0.6;
+  transition: opacity 0.15s 0.15s;
+}
 .profileShareOptions{
   min-width: 0;
   display: flex;
@@ -2015,6 +2019,7 @@ h2{ margin:0; font-size: 20px; line-height:1.2; }
   gap: 6px;
 }
 .profileShareRow{ grid-template-columns: repeat(4, 1fr); }
+.profileShareRow[aria-labelledby="psShape"]{ grid-template-columns: repeat(3, 1fr); }
 .profileShareGroup button{
   height: 42px;
   padding: 0 4px;

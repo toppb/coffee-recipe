@@ -1,6 +1,6 @@
 // "Share profile" sheet: turns the bags on a shelf into one artwork to copy, share
 // or download. Loaded on demand by main.js, for signed-in owners only.
-import { shelfArt, shuffle, rng, SHAPES } from "./shelf-art.js";
+import { shelfArt, guessMarks, shuffle, rng, SHAPES } from "./shelf-art.js";
 import bagMarks from "./data/bag-marks.json";
 
 const PAPER = "#F6F0E6";
@@ -14,14 +14,16 @@ const SIZES = {
 };
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);
-const chips = (names, key) =>
-  names.map((n) => `<button type="button" data-${key}="${n}" aria-pressed="false">${title(n)}</button>`).join("");
+const SIZE_NAMES = Object.fromEntries(Object.keys(SIZES).map((s) => [s, title(s)]));
+const chips = (names, key) => Object.entries(names).map(([id, name]) =>
+  `<button type="button" data-${key}="${id}" aria-pressed="false">${name}</button>`).join("");
 
-// Marks belong to one exact photo. Replacing a photo adds ?v= to its URL, so the old
-// marks stop matching and that bag is left out instead of being cut in the wrong place.
+// Marks belong to one exact photo. Replacing a photo changes the ?v= in its URL, so the
+// old marks stop matching and guessMarks takes over, as it does for new coffees.
 const marksFor = (item) => bagMarks[(item.img || "").split("/coffee-bags/")[1]];
 
-export const shareableItems = (items) => items.filter(marksFor);
+// Only shelves with hand-marked bags get the button for now.
+export const canShareProfile = (items) => items.some(marksFor);
 
 // getImage(item) resolves to the bag's photo, or null if it can't be loaded.
 export function createShareProfile({ getImage }) {
@@ -42,7 +44,7 @@ export function createShareProfile({ getImage }) {
         </div>
         <div class="profileShareGroup">
           <h3 id="psSize">Size</h3>
-          <div class="profileShareRow" role="group" aria-labelledby="psSize">${chips(Object.keys(SIZES), "size")}</div>
+          <div class="profileShareRow" role="group" aria-labelledby="psSize">${chips(SIZE_NAMES, "size")}</div>
         </div>
         <div class="profileShareGroup">
           <h3 id="psShape">Shape</h3>
@@ -124,7 +126,10 @@ export function createShareProfile({ getImage }) {
     updateControls();
     revealChosen();
     setFile(null);
+    preview.classList.add("drawing");
     await document.fonts.ready;
+    // Let the pressed button show before the drawing work holds up the page
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     if (id !== drawId) return;
 
     const { w, h, art, link, linkWidth, font } = SIZES[size];
@@ -150,8 +155,9 @@ export function createShareProfile({ getImage }) {
     preview.width = w;
     preview.height = h;
     preview.style.setProperty("--ratio", w / h);
-    preview.alt = `${title(shape)} artwork cut from ${chosen.length} coffee ${chosen.length === 1 ? "bag" : "bags"}`;
+    preview.alt = `${SHAPES[shape]} artwork cut from ${chosen.length} coffee ${chosen.length === 1 ? "bag" : "bags"}`;
     preview.src = URL.createObjectURL(blob);
+    preview.classList.remove("drawing");
     // Ready before the tap, because iOS only opens its share menu straight from one.
     setFile(new File([blob], `brewist-${username}-${size}.png`, { type: "image/png" }));
   }
@@ -166,7 +172,7 @@ export function createShareProfile({ getImage }) {
 
   const actions = {
     surprise() {
-      const others = SHAPES.filter((s) => s !== shape);
+      const others = Object.keys(SHAPES).filter((s) => s !== shape);
       shape = others[Math.floor(Math.random() * others.length)];
       seed = 1 + Math.floor(Math.random() * 9999);
       draw();
@@ -224,9 +230,11 @@ export function createShareProfile({ getImage }) {
 
   // Resolves to false if none of the photos could be loaded.
   return async function open(items, name) {
-    const loaded = await Promise.all(shareableItems(items).map(async (item) => {
+    const withPhoto = items.filter((item) => item.img);
+    const loaded = await Promise.all(withPhoto.map(async (item) => {
       const img = await getImage(item).catch(() => null);
-      return img && { img, marks: marksFor(item) };
+      const marks = img && (marksFor(item) || guessMarks(img));
+      return marks && { img, marks };
     }));
     bags = loaded.filter(Boolean);
     if (!bags.length) return false;

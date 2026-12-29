@@ -12,7 +12,18 @@
 const { PI } = Math;
 const GRID = 6; // px per cell of the coarse grid used to track what is covered
 
-export const SHAPES = ["stack", "orbit", "fan", "arches", "tiles", "split", "bars"];
+// The arrangements people can choose from, in the order they are shown.
+export const SHAPES = {
+  spread: "Spread out",
+  layered: "Layered",
+  stack: "Stack",
+  orbit: "Orbit",
+  fan: "Fan",
+  arches: "Arches",
+  tiles: "Tiles",
+  split: "Split",
+  bars: "Bars",
+};
 
 // Small seeded random generator, so the same seed always gives the same artwork.
 export function rng(seed) {
@@ -43,14 +54,78 @@ const readable = (canvas) => canvas.getContext("2d", { willReadFrequently: true 
 
 // ── Pieces cut from a photo ─────────────────────────────────────────────────
 
-// Offcuts used to fill the big shapes: [width / height, draw]
+// Geometric offcuts: [width / height, relative size, draw]
 const OFFCUTS = {
-  card: [1.45, (p, w, h) => p.rect(0, 0, w, h)],
-  tall: [0.72, (p, w, h) => p.rect(0, 0, w, h)],
-  half: [2, (p, w, h) => { p.arc(w / 2, 0, h, 0, PI); p.closePath(); }],
-  circle: [1, (p, w, h) => p.arc(w / 2, h / 2, w / 2, 0, 7)],
+  card: [1.45, 1, (p, w, h) => p.rect(0, 0, w, h)],
+  tall: [0.72, 1.05, (p, w, h) => p.rect(0, 0, w, h)],
+  half: [2, 0.95, (p, w, h) => { p.arc(w / 2, 0, h, 0, PI); p.closePath(); }],
+  circle: [1, 0.62, (p, w, h) => p.arc(w / 2, h / 2, w / 2, 0, 7)],
+  pill: [0.3, 1.45, (p, w, h) => p.roundRect(0, 0, w, h, w / 2)],
+  tri: [1.1, 0.7, (p, w, h) => {
+    p.moveTo(0, 0);
+    p.lineTo(w, h * 0.1);
+    p.lineTo(w * 0.45, h);
+    p.closePath();
+  }],
+  slash: [0.62, 1.3, (p, w, h) => {
+    p.moveTo(0, 0);
+    p.lineTo(w * 0.38, 0);
+    p.lineTo(w, h);
+    p.lineTo(w * 0.62, h);
+    p.closePath();
+  }],
+  arch: [0.85, 1, (p, w, h) => {
+    p.moveTo(0, h);
+    p.lineTo(0, w / 2);
+    p.arc(w / 2, w / 2, w / 2, PI, 0);
+    p.lineTo(w, h);
+    p.lineTo(w * 0.68, h);
+    p.lineTo(w * 0.68, w / 2);
+    p.arc(w / 2, w / 2, w * 0.18, 0, PI, true);
+    p.lineTo(w * 0.32, h);
+    p.closePath();
+  }],
+  leaf: [1, 0.75, (p, w) => {
+    p.moveTo(0, 0);
+    p.arc(0, w, w, -PI / 2, 0);
+    p.arc(w, 0, w, PI / 2, PI);
+    p.closePath();
+  }],
+  stairs: [1, 0.95, (p, w, h) => {
+    const a = w / 3;
+    const b = h / 3;
+    p.moveTo(0, 0);
+    for (let i = 0; i < 3; i++) {
+      p.lineTo((i + 1) * a, i * b);
+      p.lineTo((i + 1) * a, (i + 1) * b);
+    }
+    p.lineTo(2 * a, h);
+    for (let i = 2; i > 0; i--) {
+      p.lineTo(i * a, i * b);
+      p.lineTo((i - 1) * a, i * b);
+    }
+    p.closePath();
+  }],
+  zig: [0.38, 1.4, (p, w, h) => {
+    p.moveTo(0, 0);
+    for (let i = 0; i < 4; i++) {
+      p.lineTo(w, ((i + 0.5) * h) / 4);
+      p.lineTo(w * 0.12, ((i + 1) * h) / 4);
+    }
+    p.lineTo(0, h);
+    p.closePath();
+  }],
+  wave: [2.7, 1.5, (p, w, h) => {
+    const thick = h * 0.42;
+    const y = (u) => ((h - thick) / 2) * (1 + Math.sin(u * PI * 3));
+    for (let i = 0; i <= 48; i++) p[i ? "lineTo" : "moveTo"]((i / 48) * w, y(i / 48));
+    for (let i = 48; i >= 0; i--) p.lineTo((i / 48) * w, y(i / 48) + thick);
+    p.closePath();
+  }],
 };
-const OFFCUT_NAMES = Object.keys(OFFCUTS);
+const FILL_OFFCUTS = ["card", "tall", "half", "circle"];
+const ALL_OFFCUTS = Object.keys(OFFCUTS);
+const LOOSE_OFFCUTS = ALL_OFFCUTS.filter((k) => k !== "card" && k !== "tall");
 
 // Tiny copy of the photo, for reading colours. Cached per photo.
 const thumbs = new WeakMap();
@@ -108,7 +183,7 @@ function subjectPiece({ img, marks }, subject) {
 // Tries every pattern area, lying flat and on its side, and keeps the liveliest crop.
 function patternPiece(bag, name, R) {
   const { img, marks } = bag;
-  const [ratio, draw] = OFFCUTS[name];
+  const [ratio, scale, draw] = OFFCUTS[name];
   const { w, h, d } = thumb(bag);
   let best = null;
   for (const [x0, y0, x1, y1] of marks.patterns) {
@@ -139,6 +214,7 @@ function patternPiece(bag, name, R) {
   }
   return {
     ratio: best.ratio,
+    scale,
     maxWidth: best.src[2] * (marks.sharp || 1),
     src: best.src,
     path(pw, ph) {
@@ -196,7 +272,7 @@ function subjectQueue(bags, R) {
   const queue = [];
   for (let round = 0; round < 4; round++) {
     for (const i of order) {
-      if (decks[i][round]) queue.push({ bag: bags[i], subject: decks[i][round] });
+      if (decks[i][round]) queue.push({ bag: bags[i], subject: decks[i][round], round });
     }
   }
   return queue;
@@ -235,7 +311,58 @@ function stamp(x, img, piece, path, w, h, cx, cy, rot) {
   x.restore();
 }
 
-// ── The seven shapes ────────────────────────────────────────────────────────
+// ── Photos nobody has marked up ─────────────────────────────────────────────
+
+// Best guess for a new photo: the whole bag is the subject, so nothing is cropped
+// oddly, and the largest calm, colourful area is the pattern.
+export function guessMarks(img) {
+  const { w, h, d } = thumb({ img });
+  const solid = (x, y) => d[(y * w + x) * 4 + 3] > 240;
+  let [x0, y0, x1, y1] = [w, h, 0, 0];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!solid(x, y)) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+    }
+  }
+  if (x1 <= x0) return null; // nothing but transparency
+
+  let best = null;
+  for (const pw of [0.8, 0.6, 0.4]) {
+    for (const ph of [0.35, 0.22, 0.14]) {
+      const cw = Math.round((x1 - x0) * pw);
+      const ch = Math.max(2, Math.round((y1 - y0) * ph));
+      for (let y = y0; y + ch <= y1; y += 2) {
+        for (let x = x0; x + cw <= x1; x += 2) {
+          let n = 0, sum = 0, squares = 0, colour = 0, whole = true;
+          for (let j = y; j < y + ch && whole; j += 2) {
+            for (let i = x; i < x + cw; i += 2) {
+              if (!solid(i, j)) { whole = false; break; }
+              const k = (j * w + i) * 4;
+              const light = (d[k] + d[k + 1] + d[k + 2]) / 3;
+              n++;
+              sum += light;
+              squares += light * light;
+              colour += Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]);
+            }
+          }
+          if (!whole) continue;
+          const contrast = Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2));
+          if (contrast > 14) continue; // lettering or a busy label
+          const score = Math.sqrt(cw * ch) * (0.4 + colour / n / 100) - contrast * 1.5;
+          if (!best || score > best.score) best = { score, area: [x / w, y / h, (x + cw) / w, (y + ch) / h] };
+        }
+      }
+    }
+  }
+  return {
+    subjects: [{ label: "whole bag", k: "rect", b: [x0 / w, y0 / h, x1 / w, y1 / h] }],
+    patterns: best ? [best.area] : [],
+  };
+}
+
+// ── The seven solid shapes ────────────────────────────────────────────────────────
 // Each returns the paths that make it up, varied by the random generator.
 
 const either = (R) => (R() < 0.5 ? 1 : -1);
@@ -528,14 +655,182 @@ const FORMS = {
 
 // ── Putting it together ─────────────────────────────────────────────────────
 
-// Draws one artwork. `used` on the returned canvas lists the bags with a subject in it.
-function drawArt(bags, seed, W, H, shape, pieces, paper) {
-  const R = rng(seed * 31 + 7);
+// Each of these draws one artwork; `used` on the canvas lists the bags with a subject in it.
+
+function blank(W, H, paper) {
   const out = makeCanvas(W, H);
   const ox = out.getContext("2d");
   ox.fillStyle = paper;
   ox.fillRect(0, 0, W, H);
+  out.used = new Set();
+  return [out, ox];
+}
 
+// Marks cells as taken, once `cells` fit around (u, v) without touching the margin.
+function claim(taken, cols, rows, margin, cells, u, v) {
+  for (const [i, j] of cells) {
+    const a = u + i;
+    const b = v + j;
+    if (a < margin || b < margin || a >= cols - margin || b >= rows - margin || taken[b * cols + a]) return false;
+  }
+  for (const [i, j] of cells) taken[(v + j) * cols + u + i] = 1;
+  return true;
+}
+
+// Separate cut-outs scattered over the paper: half whole subjects, half offcuts.
+function drawSpread(bags, seed, W, H, pieces, paper) {
+  const R = rng(seed);
+  const [out, ox] = blank(W, H, paper);
+  const cols = Math.ceil(W / GRID);
+  const rows = Math.ceil(H / GRID);
+  const taken = new Uint8Array(cols * rows);
+  const inset = W * 0.06;
+  const todo = [];
+
+  for (const { bag, subject, round } of subjectQueue(bags, R).slice(0, Math.round(pieces * 0.5))) {
+    const isText = subject.k === "text";
+    const boxed = subject.k === "rect" || subject.k === "round";
+    todo.push({
+      bag, piece: subjectPiece(bag, subject), subject: true, first: round === 0,
+      scale: isText ? 0.8 : boxed ? 1.15 : round === 0 ? 1.5 : 1.2,
+      rot: (R() - 0.5) * (isText ? 0.16 : 0.3),
+    });
+  }
+  const patterned = bags.filter((b) => b.marks.patterns.length);
+  let names = [];
+  let deck = [];
+  while (todo.length < pieces && patterned.length) {
+    if (!names.length) names = shuffle(R, LOOSE_OFFCUTS);
+    if (!deck.length) deck = shuffle(R, patterned);
+    const bag = deck.pop();
+    const piece = patternPiece(bag, names.pop(), R);
+    todo.push({
+      bag, piece, scale: piece.scale * 0.95,
+      rot: (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5,
+    });
+  }
+  // Biggest first, but every bag's main subject goes ahead of the rest
+  todo.sort((a, b) => (b.first ? 9 : 0) - (a.first ? 9 : 0) || b.scale - a.scale);
+
+  const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / Math.max(todo.length, 1));
+  for (const { bag, piece, subject, scale, rot } of todo) {
+    let done = false;
+    for (const zoom of [1, 0.86, 0.72, 0.6, 0.48]) {
+      if (done) break;
+      let w = Math.sqrt(unit * unit * 0.6 * scale * scale * piece.ratio) * zoom;
+      w *= Math.min(1, (W * 0.46) / w, (H * 0.4 * piece.ratio) / w, piece.maxWidth / w);
+      const h = w / piece.ratio;
+      const path = piece.path(w, h);
+      const cells = cellsOf(path, w, h, rot, W * 0.02);
+      for (let t = 0; t < 300 && !done; t++) {
+        const u = (R() * cols) | 0;
+        const v = (R() * rows) | 0;
+        if (!claim(taken, cols, rows, (inset / GRID) * 0.7, cells, u, v)) continue;
+        stamp(ox, bag.img, piece, path, w, h, u * GRID, v * GRID, rot);
+        if (subject) out.used.add(bag);
+        done = true;
+      }
+    }
+  }
+  return out;
+}
+
+// Small clusters: an offcut tucked under each subject, sometimes with an accent beside it.
+function drawLayered(bags, seed, W, H, pieces, paper) {
+  const R = rng(seed);
+  const [out, ox] = blank(W, H, paper);
+  const cols = Math.ceil(W / GRID);
+  const rows = Math.ceil(H / GRID);
+  const taken = new Uint8Array(cols * rows);
+  const inset = W * 0.06;
+  const patterned = bags.filter((b) => b.marks.patterns.length);
+  const vivid = patterned.filter((b) => paleness(b) < 0.5);
+  const pool = vivid.length ? vivid : patterned;
+  let deck = [];
+  let names = [];
+  const nextOffcut = (not) => {
+    for (let t = 0; t < 6 && pool.length; t++) {
+      if (!deck.length) deck = shuffle(R, pool);
+      if (!names.length) names = shuffle(R, ALL_OFFCUTS);
+      const bag = deck.pop();
+      if (bag === not && pool.length > 1) continue;
+      return { bag, piece: patternPiece(bag, names.pop(), R) };
+    }
+    return null;
+  };
+
+  const queue = subjectQueue(bags, R);
+  const groups = Math.max(3, Math.round(pieces / 2.7));
+  const unit = Math.sqrt(((W - 2 * inset) * (H - 2 * inset)) / groups) * 0.7;
+  for (let n = 0; n < groups && queue.length; n++) {
+    const { bag, subject } = queue[n % queue.length];
+    const top = subjectPiece(bag, subject);
+    const under = nextOffcut(bag);
+    const accent = under && R() < 0.75 ? nextOffcut(under.bag) : null;
+    const angle = R() * 6.283;
+    const topRot = (R() - 0.5) * 0.28;
+    const underRot = (((R() * 4) | 0) * PI) / 2 + (R() - 0.5) * 0.5;
+    const accentRot = R() * 6.283;
+    let done = false;
+    const zooms = [1.12, 0.95, 0.8, 0.66, 0.52];
+    if (!out.used.has(bag)) zooms.push(0.44, 0.36);
+    for (const zoom of zooms) {
+      if (done) break;
+      const fit = (piece, size) => {
+        const w = Math.min(size * Math.sqrt(piece.ratio), piece.maxWidth);
+        return [w, w / piece.ratio];
+      };
+      const [tw, th] = fit(top, unit * zoom * (subject.k === "text" ? 0.75 : 1));
+      const layers = [];
+      if (under) {
+        const [w, h] = fit(under.piece, unit * zoom * 0.95);
+        layers.push({
+          ...under, w, h, rot: underRot,
+          dx: Math.cos(angle) * (tw * 0.5 + w * 0.12),
+          dy: Math.sin(angle) * (th * 0.5 + h * 0.12),
+        });
+      }
+      if (accent) {
+        const base = layers[0];
+        const [w, h] = fit(accent.piece, Math.min(unit * zoom * 0.42, Math.sqrt(tw * th) * 0.5));
+        const a = angle + (R() - 0.5) * 1.1;
+        layers.push({
+          ...accent, w, h, rot: accentRot,
+          dx: base.dx + Math.cos(a) * base.w * 0.42,
+          dy: base.dy + Math.sin(a) * base.h * 0.42,
+        });
+      }
+      // The subject always goes on last, so nothing hides it
+      layers.push({ bag, piece: top, w: tw, h: th, rot: topRot, dx: 0, dy: 0 });
+
+      const seen = new Map();
+      for (const l of layers) {
+        l.path = l.piece.path(l.w, l.h);
+        for (const [i, j] of cellsOf(l.path, l.w, l.h, l.rot, W * 0.018)) {
+          const cell = [i + ((l.dx / GRID) | 0), j + ((l.dy / GRID) | 0)];
+          seen.set(cell.join(), cell);
+        }
+      }
+      const cells = [...seen.values()];
+      for (let t = 0; t < (zoom < 0.5 ? 900 : 420) && !done; t++) {
+        const u = (R() * cols) | 0;
+        const v = (R() * rows) | 0;
+        if (!claim(taken, cols, rows, inset / GRID, cells, u, v)) continue;
+        for (const l of layers) {
+          stamp(ox, l.bag.img, l.piece, l.path, l.w, l.h, u * GRID + l.dx, v * GRID + l.dy, l.rot);
+        }
+        out.used.add(bag);
+        done = true;
+      }
+    }
+  }
+  return out;
+}
+
+// One big shape filled with offcuts, with whole subjects laid on top.
+function drawSolid(bags, seed, W, H, pieces, paper, shape) {
+  const R = rng(seed * 31 + 7);
+  const [out, ox] = blank(W, H, paper);
   const cols = Math.ceil(W / GRID);
   const rows = Math.ceil(H / GRID);
   const parts = FORMS[shape](W, H, R);
@@ -609,7 +904,7 @@ function drawArt(bags, seed, W, H, shape, pieces, paper) {
       }
       if (at < 0) at = cells.find((i) => !covered[i]);
       const bag = n && R() < 0.22 ? fills[(R() * fills.length) | 0] : own;
-      const piece = patternPiece(bag, OFFCUT_NAMES[(R() * 4) | 0], R);
+      const piece = patternPiece(bag, FILL_OFFCUTS[(R() * 4) | 0], R);
       const w = Math.min(size * (1.2 + R() * 0.5) * Math.sqrt(piece.ratio), piece.maxWidth);
       const h = w / piece.ratio;
       const path = piece.path(w, h);
@@ -636,7 +931,6 @@ function drawArt(bags, seed, W, H, shape, pieces, paper) {
   const taken = new Uint8Array(cols * rows);
   const unit = Math.sqrt((area * GRID * GRID) / Math.max(5, pieces * 0.42));
   const want = Math.max(3, Math.round(pieces * 0.3));
-  const used = new Set();
   let count = 0;
   for (const { bag, subject } of subjectQueue(bags, R)) {
     if (count >= want) break;
@@ -644,14 +938,16 @@ function drawArt(bags, seed, W, H, shape, pieces, paper) {
     const isText = subject.k === "text";
     const rot = (R() - 0.5) * (isText ? 0.2 : 0.36);
     const lean = R() < 0.3 ? 0.78 : 0.97;
+    // Shrink and lean further for a bag that isn't in the artwork yet
+    const zooms = out.used.has(bag) ? [1.1, 0.9, 0.72, 0.56] : [1.1, 0.9, 0.72, 0.56, 0.46, 0.38, 0.32];
     let done = false;
-    for (const zoom of [1.1, 0.9, 0.72, 0.56]) {
+    for (const zoom of zooms) {
       if (done) break;
       const w = Math.min(unit * zoom * Math.sqrt(piece.ratio) * (isText ? 0.75 : 1), piece.maxWidth);
       const h = w / piece.ratio;
       const path = piece.path(w, h);
       const cells = cellsOf(path, w, h, rot, W * 0.02);
-      for (let t = 0; t < 220 && !done; t++) {
+      for (let t = 0; t < (zoom < 0.5 ? 700 : 220) && !done; t++) {
         const u = (R() * cols) | 0;
         const v = (R() * rows) | 0;
         if (!inside[v * cols + u]) continue;
@@ -666,25 +962,26 @@ function drawArt(bags, seed, W, H, shape, pieces, paper) {
           }
           within += inside[b * cols + a];
         }
-        if (!fits || within < cells.length * lean) continue;
+        if (!fits || within < cells.length * (zoom < 0.5 ? 0.78 : lean)) continue;
         for (const [i, j] of cells) taken[(v + j) * cols + u + i] = 1;
         stamp(ox, bag.img, piece, path, w, h, u * GRID, v * GRID, rot);
-        used.add(bag);
+        out.used.add(bag);
         count++;
         done = true;
       }
     }
   }
-  out.used = used;
   return out;
 }
 
 // Retries with more, smaller pieces until every bag has a subject in the artwork.
 export function shelfArt(bags, { seed, width, height, shape, paper }) {
+  const draw = { spread: drawSpread, layered: drawLayered }[shape] || drawSolid;
+  const perBag = { spread: 2.2, layered: 2.8 }[shape] || 3.6;
   let best = null;
   for (let t = 0; t < 8; t++) {
-    const pieces = Math.max(30, Math.min(150, Math.ceil(bags.length * 3.6 * (1 + t * 0.15))));
-    const art = drawArt(bags, seed + t * 1000, width, height, shape, pieces, paper);
+    const pieces = Math.max(30, Math.ceil(bags.length * perBag * (1 + t * 0.15)));
+    const art = draw(bags, seed + t * 1000, width, height, pieces, paper, shape);
     if (!best || art.used.size > best.used.size) best = art;
     if (best.used.size === bags.length) break;
   }
